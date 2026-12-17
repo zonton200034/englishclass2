@@ -1,0 +1,936 @@
+
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>English Class</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap&subset=cyrillic" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+:root{--ink:#1f2a44;--paper:#fbfaf7;--card:#fff;--line:#e4e0d6;--sun:#f2b134;--ok:#2e8b57;--bad:#b3362f;--mute:#6b7285}
+@media(prefers-color-scheme:dark){:root{--ink:#eef0f6;--paper:#161b2b;--card:#1f2640;--line:#323b5c;--mute:#a2a9c0}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 Nunito,system-ui,sans-serif;background:var(--paper);color:var(--ink)}
+main{max-width:760px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:28px;font-weight:800;margin:0 0 4px}
+h2{font-size:20px;margin:28px 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:12px 0}
+input,textarea,select{width:100%;font:inherit;color:inherit;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:10px;margin:4px 0 10px}
+textarea{min-height:100px;resize:vertical}
+button{font:inherit;font-weight:800;background:var(--sun);color:#1f2a44;border:0;border-radius:8px;padding:10px 18px;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+nav{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}
+nav button{background:transparent;border:1px solid var(--line);color:var(--ink)}
+nav button.on{background:var(--ink);color:var(--paper)}
+code{background:var(--paper);border:1px solid var(--line);border-radius:4px;padding:1px 6px;font-size:15px}
+summary{cursor:pointer}
+.mute{color:var(--mute);font-size:14px}
+.err{color:var(--bad);font-weight:600}
+.done{color:var(--ok);font-weight:800}
+.fb{border-left:4px solid var(--sun);padding:4px 12px;margin:8px 0;white-space:pre-wrap}
+.ans{white-space:pre-wrap;background:var(--paper);border-radius:8px;padding:10px;margin:8px 0}
+.qa{margin:10px 0;padding:10px 12px;background:var(--paper);border:1px solid var(--line);border-radius:8px}
+.opt{padding:4px 10px;margin:4px 0;border-radius:6px;color:var(--mute);border:1px solid transparent}
+.opt.ok{border-color:var(--ok);background:rgba(46,139,87,.16);color:var(--ok);font-weight:700}
+.opt.pick{background:var(--sun);color:#1f2a44;font-weight:800}
+.opt.ok.pick{background:var(--ok);border-color:var(--ok);color:#fff;font-weight:800}
+#login{max-width:380px;margin:12vh auto 0}
+</style>
+</head>
+<body>
+<main id="app"></main>
+
+<script id="cfg">
+window.CFG={"url":"https://iifbepwhnnmtzedfrjny.supabase.co","key":"sb_publishable_kldKwD35Vurkxge-Q7vM2w_9ePtC3LB"}
+</script>
+
+<script>
+const SRC = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+let C = window.CFG || {};
+try {
+  const s = JSON.parse(localStorage.getItem("cfg") || "null");
+  if (!C.url && s) C = s;
+} catch(e) {}
+
+const SUPABASE_URL = C.url || "";
+const SUPABASE_KEY = C.key || "";
+const okCfg = (u,k) => /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(u) && k.length > 20 && !k.startsWith("sb_secret");
+const sb = okCfg(SUPABASE_URL,SUPABASE_KEY) ? supabase.createClient(SUPABASE_URL,SUPABASE_KEY) : null;
+const DOMAIN = "@students.example.com";
+const app = document.getElementById("app");
+const esc = s => String(s ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = d => d ? new Date(d).toLocaleString("uk-UA",{dateStyle:"short",timeStyle:"short"}) : "";
+
+let me = null, tab = "students", students = [], tests = {};
+
+/* ---------- Налаштування ---------- */
+
+function showSetup() {
+  app.innerHTML = `<form id="setup" class="card" style="max-width:560px;margin:8vh auto 0">
+    <h1>Налаштування сайту</h1>
+    <p class="mute">Один раз вставте дані з Supabase (Project Settings → API).</p>
+    <label>Project URL<input id="cu" placeholder="https://abcdefgh.supabase.co" required></label>
+    <label>Publishable key<input id="ck" placeholder="sb_publishable_..." required></label>
+    <p class="err" id="ce"></p>
+    <button>Перевірити на цьому комп’ютері</button>
+    <button type="button" class="ghost" id="dl">Завантажити готовий файл для Netlify</button>
+    <p class="mute">Для учнів завантажте готовий файл і викладіть його на Netlify замість старого.</p>
+  </form>`;
+
+  const get = () => {
+    const raw = document.getElementById("cu").value.trim();
+    const m = raw.match(/^https:\/\/[a-z0-9-]+\.supabase\.co/i);
+    const u = m ? m[0] : raw;
+    const k = document.getElementById("ck").value.trim();
+
+    if (k.startsWith("sb_secret")) {
+      document.getElementById("ce").textContent = "Це секретний ключ. Потрібен Publishable key (sb_publishable_...).";
+      return null;
+    }
+    if (!okCfg(u,k)) {
+      document.getElementById("ce").textContent = "Перевірте адресу і ключ.";
+      return null;
+    }
+    return {url:u.replace(/\/$/,""),key:k};
+  };
+
+  document.getElementById("setup").onsubmit = ev => {
+    ev.preventDefault();
+    const c = get();
+    if (!c) return;
+    try { localStorage.setItem("cfg",JSON.stringify(c)); } catch(e) {}
+    location.reload();
+  };
+
+  document.getElementById("dl").onclick = () => {
+    const c = get();
+    if (!c) return;
+    const html = SRC.replace(/<script id="cfg">[\s\S]*?<\/script>/,() =>
+      '<script id="cfg">window.CFG=' + JSON.stringify(c) + '<\/script>');
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([html],{type:"text/html"}));
+    a.download = "index.html";
+    a.click();
+  };
+}
+
+/* ---------- Авторизація ---------- */
+
+async function start() {
+  if (!sb) return showSetup();
+
+  const {data} = await sb.auth.getSession();
+  if (!data.session) return showLogin();
+
+  const {data:p} = await sb.from("profiles").select("*").eq("id",data.session.user.id).single();
+  if (!p) {
+    await sb.auth.signOut();
+    return showLogin("Акаунт не знайдено. Зверніться до вчителя.");
+  }
+
+  me = p;
+  p.role === "teacher" ? teacherView() : studentView();
+}
+
+function showLogin(msg="") {
+  app.innerHTML = `<form id="login" class="card">
+    <h1>English Class</h1>
+    <p class="mute">Увійдіть, щоб побачити домашні завдання</p>
+    <label>Логін<input id="u" autocomplete="username" required></label>
+    <label>Пароль<input id="p" type="password" autocomplete="current-password" required></label>
+    <p class="err" id="e">${esc(msg)}</p>
+    <button>Увійти</button>
+    ${localStorage.getItem("cfg") ? `<p class="mute"><a href="#" onclick="localStorage.removeItem('cfg');location.reload();return false">Змінити налаштування</a></p>` : ""}
+  </form>`;
+
+  document.getElementById("login").onsubmit = async ev => {
+    ev.preventDefault();
+    let u = document.getElementById("u").value.trim().toLowerCase();
+    if (!u.includes("@")) u += DOMAIN;
+
+    const {error} = await sb.auth.signInWithPassword({
+      email:u,
+      password:document.getElementById("p").value
+    });
+
+    if (error) document.getElementById("e").textContent = "Невірний логін або пароль";
+    else start();
+  };
+}
+
+const topbar = sub => `<header>
+  <div><h1>${esc(me.full_name)}</h1><div class="mute">${sub}</div></div>
+  <button class="ghost" id="out">Вийти</button>
+</header>`;
+
+const bindOut = () => document.getElementById("out").onclick = async () => {
+  await sb.auth.signOut();
+  showLogin();
+};
+
+/* ==========================================================
+   УНИВЕРСАЛЬНЫЙ МОСТ ДЛЯ ВСЕХ HTML-ТЕСТОВ
+   ========================================================== */
+
+function hookFn() {
+  var history = {};
+  var lastSent = "";
+
+  function txt(el) {
+    return ((el && el.textContent) || "").replace(/\s+/g," ").trim();
+  }
+
+  function label(el) {
+    if (el.labels && el.labels.length) return txt(el.labels[0]).slice(0,300);
+    return txt(el.parentElement).slice(0,300) || el.value || "";
+  }
+
+  function questionFor(el) {
+    var n = el;
+
+    while (n && n !== document.body) {
+      if (n.tagName === "FIELDSET") {
+        var legend = n.querySelector("legend");
+        if (legend && txt(legend)) return txt(legend).slice(0,500);
+      }
+
+      var prev = n.previousElementSibling;
+      if (prev && txt(prev) && !prev.querySelector("input,select,textarea")) {
+        return txt(prev).slice(0,500);
+      }
+
+      n = n.parentElement;
+    }
+
+    return el.name || el.id || el.placeholder || "Питання";
+  }
+
+  function snapshot() {
+    var result = [];
+    var groups = {};
+
+    document.querySelectorAll("input,select,textarea").forEach(function(el) {
+      var type = (el.type || "").toLowerCase();
+
+      if (/^(button|submit|reset|hidden|file|password)$/.test(type)) return;
+
+      var q = questionFor(el);
+      var key = q + "|" + (el.name || el.type || el.tagName);
+
+      if (type === "radio" || type === "checkbox") {
+        var item = groups[key];
+
+        if (!item) {
+          item = groups[key] = {q:q,o:[],c:[],r:[]};
+          result.push(item);
+        }
+
+        var l = label(el);
+        if (l && !item.o.includes(l)) item.o.push(l);
+        if (el.checked && l && !item.c.includes(l)) item.c.push(l);
+        return;
+      }
+
+      if (el.tagName === "SELECT") {
+        var options = Array.from(el.options).map(function(o) {
+          return o.text.trim();
+        });
+
+        var chosen = Array.from(el.selectedOptions)
+          .filter(function(o) { return o.value !== ""; })
+          .map(function(o) { return o.text.trim(); });
+
+        result.push({q:q,o:options,c:chosen,r:[]});
+        return;
+      }
+
+      result.push({
+        q:q,
+        o:[],
+        c:el.value ? [el.value.slice(0,1000)] : [],
+        r:[]
+      });
+    });
+
+    // Запоминаем вопросы, даже если тест показывает их по одному.
+    result.forEach(function(item) {
+      if (!item.q) return;
+
+      var key = item.q + "|" + (item.o || []).join("||");
+
+      if (!history[key]) {
+        history[key] = {
+          q:item.q,
+          o:(item.o || []).slice(),
+          c:(item.c || []).slice(),
+          r:(item.r || []).slice()
+        };
+      } else if (item.c && item.c.length) {
+        history[key].c = item.c.slice();
+      }
+    });
+
+    return Object.values(history).slice(0,100);
+  }
+
+  function sendSnapshot() {
+    try {
+      var answers = snapshot();
+      var json = JSON.stringify(answers);
+      if (json === lastSent) return;
+      lastSent = json;
+
+      window.parent.postMessage({
+        __english_class:"snapshot",
+        answers:answers
+      },"*");
+    } catch(e) {}
+  }
+
+  document.addEventListener("change",sendSnapshot,true);
+  document.addEventListener("input",sendSnapshot,true);
+  document.addEventListener("click",function() {
+    setTimeout(sendSnapshot,50);
+  },true);
+
+  var timer = setInterval(sendSnapshot,700);
+  window.addEventListener("pagehide",function() {
+    clearInterval(timer);
+  });
+
+  // API, который я буду добавлять во все новые тесты.
+  window.EnglishClass = {
+    submitTest:function(result,answers) {
+      if (typeof result !== "string" && typeof result !== "number") {
+        throw new Error("Некоректний результат тесту");
+      }
+
+      var payload = {
+        __english_class:"result",
+        result:String(result),
+        answers:Array.isArray(answers) ? answers : snapshot()
+      };
+
+      window.parent.postMessage(payload,"*");
+    },
+
+    collectAnswers:function() {
+      return snapshot();
+    }
+  };
+
+  sendSnapshot();
+}
+
+/* ---------- Получение и сохранение результатов теста ---------- */
+
+const testSnapshots = new WeakMap();
+const receivedTestResults = new WeakSet();
+
+window.addEventListener("message",async e => {
+  const f = [...document.querySelectorAll("iframe")]
+    .find(x => x.contentWindow === e.source);
+
+  if (!f || !e.data || typeof e.data !== "object") return;
+
+  const box = f.closest("[data-ov]");
+  if (!box) return;
+
+  // Промежуточный снимок ответов.
+  if (e.data.__english_class === "snapshot") {
+    if (Array.isArray(e.data.answers)) {
+      testSnapshots.set(f,e.data.answers);
+    }
+    return;
+  }
+
+  // Новый формат или старый формат parent.postMessage({result:...}).
+  const isNew = e.data.__english_class === "result";
+  const isLegacy = !e.data.__english_class && e.data.result != null;
+
+  if (!isNew && !isLegacy) return;
+  if (receivedTestResults.has(f)) return;
+  if (!["string","number"].includes(typeof e.data.result)) return;
+
+  const id = box.dataset.ov;
+  const score = String(e.data.result).trim().slice(0,50);
+  if (!score) return;
+
+  let answers = Array.isArray(e.data.answers)
+    ? e.data.answers
+    : testSnapshots.get(f);
+
+  let ans = null;
+
+  if (Array.isArray(answers)) {
+    try {
+      const safeAnswers = answers.slice(0,100).map(x => {
+        if (!x || typeof x !== "object") return {q:String(x ?? "")};
+
+        return {
+          q:String(x.q ?? x.question ?? "").slice(0,1000),
+          o:Array.isArray(x.o ?? x.options)
+            ? (x.o ?? x.options).slice(0,50).map(v => String(v).slice(0,500))
+            : [],
+          c:Array.isArray(x.c ?? x.chosen ?? x.answer)
+            ? (x.c ?? x.chosen ?? x.answer).slice(0,20).map(v => String(v).slice(0,500))
+            : (x.c != null || x.chosen != null || x.answer != null
+                ? [String(x.c ?? x.chosen ?? x.answer).slice(0,500)]
+                : []),
+          r:Array.isArray(x.r ?? x.right ?? x.correct)
+            ? (x.r ?? x.right ?? x.correct).slice(0,20).map(v => String(v).slice(0,500))
+            : (x.r != null || x.right != null || x.correct != null
+                ? [String(x.r ?? x.right ?? x.correct).slice(0,500)]
+                : [])
+        };
+      });
+
+      ans = JSON.stringify(safeAnswers);
+      if (ans.length > 60000) ans = null;
+    } catch(err) {
+      ans = null;
+    }
+  }
+
+  receivedTestResults.add(f);
+  window.onbeforeunload = null;
+
+  // Условие test_score IS NULL не позволяет повторно записать результат.
+  const {data:saved,error} = await sb
+    .from("homework")
+    .update({
+      test_score:score,
+      test_answers:ans
+    })
+    .eq("id",id)
+    .is("test_score",null)
+    .select("id");
+
+  const success = !error && saved && saved.length > 0;
+
+  box.style.cssText =
+    "position:fixed;top:0;left:0;right:0;bottom:0;z-index:1000;" +
+    "background:var(--paper);color:var(--ink);display:flex;" +
+    "flex-direction:column;align-items:center;justify-content:center;" +
+    "text-align:center;gap:10px;padding:20px";
+
+  box.innerHTML = (
+    success
+      ? `<h1 class="done">Тест пройдено!</h1>
+         <p>Ваш результат: <b>${esc(score)}</b></p>
+         ${ans ? "" : '<p class="mute">Відповіді не вдалося автоматично зібрати.</p>'}`
+      : `<p class="err">Не вдалося зберегти результат. Повідомте вчителя.</p>`
+  ) + '<button id="closeov">Закрити</button>';
+
+  document.getElementById("closeov").onclick = () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+
+    box.remove();
+    document.body.style.overflow = "";
+    studentView();
+  };
+});
+
+/* ---------- Работа с файлами ---------- */
+
+function openPdf(url,name) {
+  const isAndroid = /Android/i.test(navigator.userAgent);
+  const targetUrl = isAndroid
+    ? "https://docs.google.com/gview?embedded=1&url=" + encodeURIComponent(url)
+    : url;
+
+  const w = window.open(targetUrl,"_blank","noopener,noreferrer");
+  if (w) return;
+
+  const ov = document.createElement("div");
+  ov.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;z-index:1000;background:var(--paper);color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;text-align:center";
+
+  ov.innerHTML = `<b>${esc(name)}</b>
+    <p class="mute">Натисніть кнопку нижче, щоб відкрити PDF:</p>
+    <a href="${targetUrl}" target="_blank" rel="noopener noreferrer"><button>Відкрити PDF</button></a>
+    ${isAndroid ? `<a href="${url}" target="_blank" rel="noopener noreferrer"><button class="ghost">Відкрити оригінал напряму</button></a>` : ""}
+    <button class="ghost" id="pdfx">Закрити</button>`;
+
+  document.body.appendChild(ov);
+  ov.querySelector("#pdfx").onclick = () => ov.remove();
+}
+
+const fileKind = n => {
+  const e = (n.split(".").pop() || "").toLowerCase();
+
+  if (e === "pdf") return ["pdf","application/pdf"];
+  if (["png","jpg","jpeg","gif","webp","svg"].includes(e))
+    return ["img","image/" + ({jpg:"jpeg",svg:"svg+xml"}[e] || e)];
+  if (["mp3","wav","ogg","m4a"].includes(e))
+    return ["audio","audio/" + ({mp3:"mpeg",m4a:"mp4"}[e] || e)];
+  if (["mp4","webm"].includes(e)) return ["video","video/" + e];
+
+  return [null,""];
+};
+
+/* ---------- Кабинет ученика ---------- */
+
+async function studentView() {
+  const {data=[]} = await sb.from("homework")
+    .select("*")
+    .order("created_at",{ascending:false});
+
+  app.innerHTML = topbar("Мої домашні завдання") +
+    (data.length ? data.map(h => `
+      <div class="card">
+        <b>${esc(h.title)}</b>
+        <p style="white-space:pre-wrap">${esc(h.task)}</p>
+
+        ${h.file_path ? `
+          <p><button class="ghost" data-file="${esc(h.file_path)}" data-name="${esc(h.file_name)}" data-fid="${h.id}">
+            Відкрити файл: ${esc(h.file_name)}
+          </button></p>
+          <div id="fv${h.id}"></div>` : ""}
+
+        ${h.test_html ? (
+          h.test_score
+            ? `<p class="done">Тест пройдено. Ваш результат: ${esc(h.test_score)}</p>`
+            : h.test_started_at
+              ? `<p class="err">Тест уже було розпочато. Якщо він закрився помилково, попросіть вчителя відкрити його знову.</p>`
+              : `<p><button class="ghost" data-test="${h.id}">Почати тест (одна спроба)</button></p>`
+        ) : ""}
+
+        <textarea id="a${h.id}" placeholder="Ваша відповідь">${esc(h.answer)}</textarea>
+        <button data-id="${h.id}">${h.submitted_at ? "Змінити відповідь" : "Надіслати"}</button>
+        ${h.submitted_at ? `<span class="done"> Здано ${fmt(h.submitted_at)}</span>` : ""}
+        ${h.feedback ? `<div class="fb"><b>Коментар вчителя:</b> ${esc(h.feedback)}</div>` : ""}
+      </div>`).join("")
+      : `<div class="card mute">Поки що завдань немає. Вони з’являться тут, коли вчитель їх додасть.</div>`);
+
+  bindOut();
+  data.forEach(h => tests[h.id] = h.test_html);
+
+  app.querySelectorAll("[data-file]").forEach(b => b.onclick = async () => {
+    const box = document.getElementById("fv" + b.dataset.fid);
+
+    if (box.innerHTML) {
+      box.innerHTML = "";
+      return;
+    }
+
+    const [k,mime] = fileKind(b.dataset.name);
+
+    if (k === "pdf") {
+      const {data:signed,error:sErr} = await sb.storage.from("hw").createSignedUrl(b.dataset.file,3600);
+      if (!sErr && signed && signed.signedUrl) return openPdf(signed.signedUrl,b.dataset.name);
+    }
+
+    const {data:blob,error} = await sb.storage.from("hw").download(b.dataset.file);
+    if (error) return alert("Помилка: " + error.message);
+
+    const url = URL.createObjectURL(mime ? new Blob([blob],{type:mime}) : blob);
+
+    if (!k) {
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = b.dataset.name;
+      a.click();
+      return;
+    }
+
+    if (k === "pdf") return openPdf(url,b.dataset.name);
+
+    const view = {
+      pdf:`<iframe src="${url}" style="width:100%;height:75vh;border:1px solid var(--line);border-radius:8px"></iframe>`,
+      img:`<img src="${url}" style="max-width:100%;border-radius:8px">`,
+      audio:`<audio src="${url}" controls style="width:100%"></audio>`,
+      video:`<video src="${url}" controls style="width:100%;border-radius:8px"></video>`
+    }[k];
+
+    box.innerHTML = `<div style="margin:8px 0">${view}
+      <p class="mute">
+        <a href="${url}" target="_blank" rel="noopener">Відкрити в новій вкладці</a> ·
+        <a href="${url}" download="${esc(b.dataset.name)}">Завантажити</a> ·
+        натисніть кнопку ще раз, щоб сховати
+      </p></div>`;
+  });
+
+  app.querySelectorAll("[data-test]").forEach(b => b.onclick = async () => {
+    if (!confirm("Тест має лише одну спробу. Почати зараз? Не закривайте й не оновлюйте сторінку, доки не завершите.")) return;
+
+    const {data:r,error} = await sb.from("homework")
+      .update({test_started_at:new Date().toISOString()})
+      .eq("id",b.dataset.test)
+      .is("test_started_at",null)
+      .select("id");
+
+    if (error || !r || !r.length) {
+      alert("Цей тест уже було розпочато.");
+      return studentView();
+    }
+
+    b.remove();
+
+    window.onbeforeunload = ev => {
+      ev.preventDefault();
+      ev.returnValue = "";
+    };
+
+    const ov = document.createElement("div");
+    ov.dataset.ov = b.dataset.test;
+    ov.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;z-index:1000;background:#fff;display:flex";
+
+    const f = document.createElement("iframe");
+    f.sandbox = "allow-scripts allow-modals";
+    f.srcdoc = tests[b.dataset.test] +
+      "<script>(" + hookFn.toString() + ")()<\/script>";
+    f.style.cssText = "flex:1;width:100%;border:0;background:#fff";
+
+    ov.appendChild(f);
+    document.body.appendChild(ov);
+    document.body.style.overflow = "hidden";
+
+    if (ov.requestFullscreen) ov.requestFullscreen().catch(() => {});
+  });
+
+  app.querySelectorAll("button[data-id]").forEach(b => b.onclick = async () => {
+    const answer = document.getElementById("a" + b.dataset.id).value.trim();
+    if (!answer) return alert("Напишіть відповідь");
+
+    const {error} = await sb.from("homework").update({
+      answer,
+      submitted_at:new Date().toISOString()
+    }).eq("id",b.dataset.id);
+
+    error ? alert("Помилка: " + error.message) : studentView();
+  });
+}
+
+/* ---------- Кабинет учителя ---------- */
+
+let openIds = new Set();
+
+async function teacherView() {
+  const r = await sb.from("profiles")
+    .select("*")
+    .eq("role","student")
+    .order("full_name");
+
+  students = r.data || [];
+
+  app.innerHTML = topbar("Кабінет вчителя") +
+    `<nav>
+      ${[["students","Учні"],["assign","Нове завдання"],["editor","Редактор учнів"]]
+        .map(([k,t]) => `<button data-t="${k}" class="${tab===k?"on":""}">${t}</button>`).join("")}
+    </nav>
+    <div id="pane"></div>`;
+
+  bindOut();
+
+  app.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+    tab = b.dataset.t;
+    teacherView();
+  });
+
+  ({students:paneStudents,assign:paneAssign,editor:paneEditor})[tab]();
+}
+
+/* ---------- Отображение ответов ---------- */
+
+const ansHtml = raw => {
+  let a;
+
+  try { a = JSON.parse(raw); }
+  catch(e) { a = null; }
+
+  if (!Array.isArray(a)) return `<div class="ans">${esc(raw)}</div>`;
+
+  return a.map((x,i) => {
+    if (x === null || typeof x !== "object") {
+      return `<div class="qa">${esc(x)}</div>`;
+    }
+
+    let q = String(x.q ?? x.question ?? "").trim();
+    const o = [].concat(x.o ?? x.options ?? []);
+    const c = [].concat(x.c ?? x.chosen ?? x.answer ?? []).map(String);
+    const r = [].concat(x.r ?? x.right ?? x.correct ?? []).map(String);
+
+    if (!q || (o.length >= 2 && o.every(opt => q.includes(String(opt).trim())))) {
+      q = "Питання " + (i+1);
+    }
+
+    const opts = o.length
+      ? o.map(v => {
+          const sv = String(v);
+          const isPick = c.includes(sv);
+          const isOk = r.includes(sv);
+          const cls = ["opt",isOk?"ok":"",isPick?"pick":""].filter(Boolean).join(" ");
+          const mark = isOk ? "✓" : (isPick ? "✔" : "○");
+          const tag = isOk ? ' <span style="font-size:12px;opacity:.9">(правильна)</span>' : "";
+
+          return `<div class="${cls}">${mark} ${esc(sv)}${tag}</div>`;
+        }).join("") + (c.length ? "" : '<div class="mute">Відповідь не обрана</div>')
+      : `<div class="opt pick">✔ ${esc(c.join(", ") || "— немає відповіді —")}</div>`;
+
+    return `<div class="qa"><b>${esc(q || "Питання " + (i+1))}</b>${opts}</div>`;
+  }).join("");
+};
+
+const hwCard = h => {
+  const t = !h.test_html ? "" : h.test_score
+    ? `<p class="done">Бали за тест: ${esc(h.test_score)}
+        <button class="ghost" data-reset="${h.id}">Відкрити тест знову</button>
+      </p>
+      ${h.test_answers
+        ? `<details><summary>Відповіді учня на тест</summary>${ansHtml(h.test_answers)}</details>`
+        : '<div class="mute">Відповіді не записано: тест їх не передав.</div>'}`
+    : `<p>
+        ${h.test_started_at
+          ? `<span class="err">Тест розпочато, але не завершено.</span>
+             <button class="ghost" data-reset="${h.id}">Скинути спробу</button>`
+          : '<span class="mute">Тест ще не відкривали.</span>'}
+        <input id="sc${h.id}" placeholder="бали вручну" style="width:150px;margin:0 6px">
+        <button class="ghost" data-score="${h.id}">Записати бали</button>
+      </p>`;
+
+  return `<div class="card" style="background:var(--paper)">
+    <b>${esc(h.title)}</b>
+    ${h.submitted_at
+      ? `<span class="done">відповідь здано ${fmt(h.submitted_at)}</span>`
+      : '<span class="mute">відповідь не надіслано</span>'}
+    <div class="mute" style="white-space:pre-wrap">${esc(h.task)}</div>
+    ${h.file_name ? `<div class="mute">Файл: ${esc(h.file_name)}</div>` : ""}
+    ${t}
+    ${h.answer ? `<div class="ans">${esc(h.answer)}</div>` : ""}
+    <textarea id="f${h.id}" style="min-height:60px" placeholder="Коментар учневі">${esc(h.feedback)}</textarea>
+    <button data-save="${h.id}">Зберегти коментар</button>
+    <button class="ghost" data-del="${h.id}">Видалити завдання</button>
+  </div>`;
+};
+
+async function paneStudents() {
+  const {data=[]} = await sb.from("homework")
+    .select("*")
+    .order("created_at",{ascending:false});
+
+  const pane = document.getElementById("pane");
+
+  pane.innerHTML = students.length
+    ? students.map(s => {
+        const hw = data.filter(h => h.student_id === s.id);
+        const done = hw.filter(h => h.submitted_at || h.test_score).length;
+
+        return `<details class="card" data-sid="${s.id}" ${openIds.has(s.id)?"open":""}>
+          <summary><b>${esc(s.full_name)}</b>
+            <span class="mute">· виконано ${done} з ${hw.length}</span>
+          </summary>
+          ${hw.length ? hw.map(hwCard).join("") : '<p class="mute">Завдань поки немає.</p>'}
+        </details>`;
+      }).join("")
+    : `<div class="card mute">Учнів поки немає. Додайте їх у вкладці «Редактор учнів».</div>`;
+
+  pane.querySelectorAll("details.card").forEach(d => {
+    d.ontoggle = () => d.open ? openIds.add(d.dataset.sid) : openIds.delete(d.dataset.sid);
+  });
+
+  const act = (sel,fn) => pane.querySelectorAll(sel).forEach(b => b.onclick = () => fn(b));
+
+  const upd = async (id,v) => {
+    await sb.from("homework").update(v).eq("id",id);
+    paneStudents();
+  };
+
+  act("[data-save]",async b => {
+    await sb.from("homework").update({
+      feedback:document.getElementById("f"+b.dataset.save).value
+    }).eq("id",b.dataset.save);
+    b.textContent = "Збережено";
+  });
+
+  act("[data-del]",async b => {
+    if (confirm("Видалити це завдання?")) {
+      await sb.from("homework").delete().eq("id",b.dataset.del);
+      paneStudents();
+    }
+  });
+
+  act("[data-reset]",b => {
+    if (confirm("Учень зможе пройти тест знову, бали й відповіді буде стерто. Продовжити?")) {
+      upd(b.dataset.reset,{
+        test_started_at:null,
+        test_score:null,
+        test_answers:null
+      });
+    }
+  });
+
+  act("[data-score]",b => {
+    const v = document.getElementById("sc"+b.dataset.score).value.trim();
+    if (v) upd(b.dataset.score,{
+      test_score:v,
+      test_started_at:new Date().toISOString()
+    });
+  });
+}
+
+/* ---------- Новое задание ---------- */
+
+function paneAssign() {
+  document.getElementById("pane").innerHTML = students.length
+    ? `<form id="af" class="card">
+        <label>Кому
+          <select id="who">
+            <option value="all">Усім учням</option>
+            ${students.map(s => `<option value="${s.id}">${esc(s.full_name)}</option>`).join("")}
+          </select>
+        </label>
+        <label>Назва<input id="ti" required></label>
+        <label>Завдання<textarea id="ta" required></textarea></label>
+        <label>Прикріпити файл (необов’язково, до 20 МБ)<input id="fl" type="file"></label>
+        <label>Готовий тест: вставте HTML-код (необов’язково)
+          <textarea id="th" placeholder="<html>...</html>" style="font-family:monospace;min-height:80px"></textarea>
+        </label>
+        <button>Надіслати завдання</button>
+        <span id="am" class="done"></span>
+      </form>`
+    : `<div class="card mute">Спочатку додайте учнів у вкладці «Редактор учнів».</div>`;
+
+  const f = document.getElementById("af");
+  if (!f) return;
+
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+
+    const who = document.getElementById("who").value;
+    const am = document.getElementById("am");
+    am.className = "mute";
+    am.textContent = "Надсилання...";
+
+    const extra = {};
+    const file = document.getElementById("fl").files[0];
+
+    if (file) {
+      if (file.size > 20*1024*1024) {
+        am.className = "err";
+        am.textContent = "Файл більший за 20 МБ";
+        return;
+      }
+
+      const path = crypto.randomUUID() + ((file.name.match(/\.[A-Za-z0-9]{1,8}$/) || [""])[0]);
+      const up = await sb.storage.from("hw").upload(path,file);
+
+      if (up.error) {
+        am.className = "err";
+        am.textContent = "Помилка завантаження файлу: " + up.error.message;
+        return;
+      }
+
+      extra.file_path = path;
+      extra.file_name = file.name;
+    }
+
+    const th = document.getElementById("th").value.trim();
+    if (th) extra.test_html = th;
+
+    const rows = (who === "all" ? students : students.filter(s => s.id === who))
+      .map(s => ({
+        student_id:s.id,
+        title:document.getElementById("ti").value,
+        task:document.getElementById("ta").value,
+        ...extra
+      }));
+
+    const {error} = await sb.from("homework").insert(rows);
+
+    am.className = error ? "err" : "done";
+    am.textContent = error ? "Помилка: " + error.message : "Надіслано (" + rows.length + ")";
+
+    if (!error) f.reset();
+  };
+}
+
+/* ---------- Редактор учнів ---------- */
+
+function paneEditor() {
+  document.getElementById("pane").innerHTML = `
+    <form id="sf" class="card">
+      <b>Новий учень</b>
+      <label>Ім’я<input id="fn" required></label>
+      <label>Логін (латиницею, без пробілів)<input id="un" pattern="[a-zA-Z0-9._-]+" required></label>
+      <label>Пароль (мінімум 6 символів)<input id="pw" minlength="6" required></label>
+      <button>Створити учня</button>
+      <span id="sm"></span>
+    </form>
+    <h2>Учні (${students.length})</h2>` +
+    students.map(s => `
+      <div class="card">
+        <b>${esc(s.full_name)}</b><br>
+        Логін: <code>${esc(s.username)}</code><br>
+        Пароль: ${s.pass_note ? `<code>${esc(s.pass_note)}</code>` : '<span class="mute">не збережено, задайте новий</span>'}
+        <br><br>
+        <button class="ghost" data-pw="${s.id}">Змінити пароль</button>
+        <button class="ghost" data-rm="${s.id}">Видалити учня</button>
+      </div>`).join("");
+
+  document.getElementById("sf").onsubmit = async ev => {
+    ev.preventDefault();
+
+    const username = document.getElementById("un").value.trim().toLowerCase();
+    const msg = document.getElementById("sm");
+    const pw = document.getElementById("pw").value;
+
+    const tmp = supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{
+      auth:{persistSession:false,autoRefreshToken:false,storageKey:"tmp"}
+    });
+
+    const {data,error} = await tmp.auth.signUp({
+      email:username+DOMAIN,
+      password:pw
+    });
+
+    if (error || !data.user) {
+      msg.className = "err";
+      msg.textContent = "Помилка: " + (error?.message || "не створено");
+      return;
+    }
+
+    const {error:e2} = await sb.from("profiles").insert({
+      id:data.user.id,
+      username,
+      full_name:document.getElementById("fn").value.trim(),
+      pass_note:pw
+    });
+
+    if (e2) {
+      msg.className = "err";
+      msg.textContent = "Помилка: " + e2.message;
+      return;
+    }
+
+    tab = "editor";
+    teacherView();
+  };
+
+  document.querySelectorAll("[data-pw]").forEach(b => b.onclick = async () => {
+    const st = students.find(x => x.id === b.dataset.pw);
+    const pw = prompt("Новий пароль для " + st.full_name + " (мінімум 6 символів)");
+
+    if (!pw) return;
+    if (pw.length < 6) return alert("Мінімум 6 символів");
+
+    const {error} = await sb.rpc("set_student_password",{uid:st.id,pw});
+    error ? alert("Помилка: " + error.message) : teacherView();
+  });
+
+  document.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => {
+    if (!confirm("Видалити учня та всі його завдання? Це не можна скасувати.")) return;
+
+    const {error} = await sb.rpc("delete_student",{uid:b.dataset.rm});
+    error ? alert("Помилка: " + error.message) : teacherView();
+  });
+}
+
+start();
+</script>
+</body>
+</html>
